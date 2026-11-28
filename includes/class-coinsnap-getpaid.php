@@ -688,7 +688,16 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
             }
         }
         // Remove webhooks of ours whose secret this site does not hold.
-        foreach ($whClient->getWebhooks($storeId) as $webhook) {
+        try {
+            $webhooks = $whClient->getWebhooks($storeId);
+        } catch (\Coinsnap\Exception\RequestException $e) {
+            // Coinsnap answers the list of a store without webhooks with 400 "No webhooks found.", not with an empty list.
+            if ($this->get_payment_provider() !== 'coinsnap' || (int) $e->getCode() !== 400) {
+                throw $e;
+            }
+            $webhooks = [];
+        }
+        foreach ($webhooks as $webhook) {
             if (strpos((string) $webhook->getData()['url'], $this->get_webhook_url()) !== false) {
                 try {
                     $whClient->deleteWebhook($storeId, $webhook->getData()['id']);
