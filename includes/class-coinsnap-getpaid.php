@@ -253,7 +253,11 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
         exit();
     }
     
-    public function enqueueAdminScripts() {
+    public function enqueueAdminScripts($hook = '') {
+        // Only on GetPaid's settings page: the connection check script runs the check (and connects the webhook) wherever it is loaded.
+        if (strpos((string) $hook, 'wpinv-settings') === false) {
+            return;
+        }
 	// Register the CSS file
 	wp_register_style( 'coinsnapgp-admin-styles', COINSNAPGP_URL . 'assets/css/backend-style.css', array(), COINSNAPGP_VERSION );
 	// Enqueue the CSS file
