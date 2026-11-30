@@ -4,6 +4,7 @@ defined('WP_UNINSTALL_PLUGIN') || exit;
 
 delete_option('wpinv_settings_coinsnap_webhook');
 delete_option('coinsnapgp_records_since');
+delete_option('coinsnapgp_webhook_error');
 
 $settings = get_option('wpinv_settings');
 if (is_array($settings)) {
