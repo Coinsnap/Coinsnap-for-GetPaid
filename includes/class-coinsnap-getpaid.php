@@ -15,6 +15,7 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
         $this->method_title = __('Coinsnap', 'coinsnap-for-getpaid');
         $this->supports = array('subscription', 'addons');
         add_action('init', array($this, 'process_webhook'));
+        add_action('http_api_debug', array(__CLASS__, 'rememberApiError'), 10, 5);
         if (is_admin()) {
             add_action('admin_notices', array($this, 'coinsnap_notice'));
             add_action( 'admin_enqueue_scripts', [$this, 'enqueueAdminScripts'] );
@@ -70,7 +71,7 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
                 $notice->addNotice('success', __( 'Successfully registered a new webhook on BTCPay Server.', 'coinsnap-for-getpaid' ), true );
             }
             else {
-                $notice->addNotice('error', __( 'Could not register a new webhook on the store.', 'coinsnap-for-getpaid' ) );
+                $notice->addNotice('error', __( 'Could not register a new webhook on the store.', 'coinsnap-for-getpaid' ) . ' ' . self::lastApiErrorText() );
             }
             wp_redirect($CoinsnapBTCPaySettingsUrl);
             exit();
@@ -79,6 +80,77 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
         parent::__construct();
     }
     
+    // Status and reason of the payment server's last error reply; null after a successful call.
+    private static $lastApiError = null;
+
+    // Runs after every HTTP request of WordPress; only replies of the payment API (.../api/v1/stores/...) are looked at.
+    public static function rememberApiError($response, $context = '', $class = '', $args = [], $url = '') {
+        if (strpos((string) $url, '/api/v1/stores') === false) {
+            return;
+        }
+        if (is_wp_error($response)) {
+            self::$lastApiError = ['status' => 0, 'reason' => self::plainText($response->get_error_message())];
+            return;
+        }
+        $status = (int) wp_remote_retrieve_response_code($response);
+        self::$lastApiError = ($status >= 400) ? ['status' => $status, 'reason' => self::apiErrorText((string) wp_remote_retrieve_body($response))] : null;
+    }
+
+    // The "message" of an API error reply (Coinsnap: {"message"} or {"errors":[{"message"}]}, BTCPay: {"message"} or [{"message"}]).
+    public static function apiErrorText(string $body): string {
+        $data = json_decode($body, true);
+        $text = '';
+        foreach ([$data['message'] ?? null, $data['errors'][0]['message'] ?? null, $data[0]['message'] ?? null] as $candidate) {
+            if (is_string($candidate) && $candidate !== '') {
+                $text = $candidate;
+                break;
+            }
+        }
+        return self::plainText($text);
+    }
+
+    // One line of plain text, at most 200 characters.
+    private static function plainText(string $text): string {
+        $text = trim((string) preg_replace('/\s+/', ' ', wp_strip_all_tags($text)));
+        return strlen($text) > 200 ? substr($text, 0, 197) . '...' : $text;
+    }
+
+    // "(status 400): Webhook URL must be a valid HTTPS URL." for the log and for wp-admin; '' when the last call succeeded.
+    public static function lastApiErrorText(): string {
+        if (self::$lastApiError === null) {
+            return '';
+        }
+        $reason = self::$lastApiError['reason'];
+        return self::$lastApiError['status'] > 0
+            ? sprintf('(status %d)%s', self::$lastApiError['status'], $reason !== '' ? ': ' . $reason : '')
+            : $reason;
+    }
+
+    // Why the webhook is not connected, kept for the settings page until it is connected.
+    private function rememberWebhookError(): void {
+        $text = self::lastApiErrorText();
+        if ($text !== '') {
+            update_option('coinsnapgp_webhook_error', $text, false);
+        }
+    }
+
+    // The settings page notice: connected only when the store answers and a webhook is connected.
+    public function connectionNotice(bool $storeReachable): array {
+        if (!$storeReachable) {
+            return ['error', __('GetPaid: Coinsnap connection error. Check the Store ID and API key.', 'coinsnap-for-getpaid')];
+        }
+        if ($this->webhookConnected()) {
+            return ['success', __('GetPaid: Established connection to Coinsnap Server', 'coinsnap-for-getpaid')];
+        }
+        $text = __('GetPaid: the payment server answers, but no webhook is connected, so payments cannot be started. The connection check on this page tries to connect it.', 'coinsnap-for-getpaid');
+        $why = (string) get_option('coinsnapgp_webhook_error', '');
+        if ($why !== '') {
+            /* translators: 1: the payment server's answer to the last attempt */
+            $text .= ' ' . sprintf(__('Last answer of the payment server: %1$s', 'coinsnap-for-getpaid'), $why);
+        }
+        return ['error', $text];
+    }
+
     public function coinsnapConnectionHandler(){
         
         $_nonce = filter_input(INPUT_POST,'_wpnonce',FILTER_SANITIZE_FULL_SPECIAL_CHARS);
@@ -114,7 +186,7 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
                     }
                 }
             }
-            catch (\Exception $e) {
+            catch (\Throwable $e) {
                 $response = [
                         'result' => false,
                         'message' => __('GetPaid: API connection is not established', 'coinsnap-for-getpaid')
@@ -123,7 +195,12 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
             }
         }
         else {
-            $checkInvoice = $client->checkPaymentData(0,$currency,'coinsnap','calculation');
+            try {
+                $checkInvoice = $client->checkPaymentData(0,$currency,'coinsnap','calculation');
+            }
+            catch (\Throwable $e) {
+                // Only the minimum amount is missing then; the connection is checked below.
+            }
         }
         
         if(isset($checkInvoice) && $checkInvoice['result']){
@@ -159,10 +236,12 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
 
                 $webhook = $this->registerWebhook( $this->getApiUrl(), $this->getApiKey(), $this->getStoreId());
                 $response['result'] = (bool)$webhook;
-                $response['message'] = $webhook ? $_message_connected.' ('.$connectionData.')' : $_message_disconnected.' (Webhook)';
+                // The script prints the message as HTML, so the API's reason is escaped here.
+                $response['message'] = $webhook ? $_message_connected.' ('.$connectionData.')' : $_message_disconnected.' (Webhook) '.esc_html(self::lastApiErrorText());
             }
-            catch (\Exception $e) {
-                $response['message'] =  __('GetPaid: API connection is not established', 'coinsnap-for-getpaid');
+            catch (\Throwable $e) {
+                error_log('Coinsnap: the connection check failed ' . self::lastApiErrorText());
+                $response['message'] =  __('GetPaid: API connection is not established', 'coinsnap-for-getpaid').' '.esc_html(self::lastApiErrorText());
             }
 
             $this->sendJsonResponse($response);
@@ -174,7 +253,11 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
         exit();
     }
     
-    public function enqueueAdminScripts() {
+    public function enqueueAdminScripts($hook = '') {
+        // Only on GetPaid's settings page: the connection check script runs the check (and connects the webhook) wherever it is loaded.
+        if (strpos((string) $hook, 'wpinv-settings') === false) {
+            return;
+        }
 	// Register the CSS file
 	wp_register_style( 'coinsnapgp-admin-styles', COINSNAPGP_URL . 'assets/css/backend-style.css', array(), COINSNAPGP_VERSION );
 	// Enqueue the CSS file
@@ -263,18 +346,9 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
                 $client = new \Coinsnap\Client\Store($coinsnap_url, $coinsnap_api_key);
                 try {
                     $store = $client->getStore($coinsnap_store_id);
-                    if ($store['code'] === 200){
-                        echo '<div class="notice notice-success"><p>';
-                        esc_html_e('GetPaid: Established connection to Coinsnap Server', 'coinsnap-for-getpaid');
-                        echo '</p></div>';
-                        
-                        // The webhook is checked and registered by the connection check (nonce and capability), not on a page view.
-                    }
-                    else {
-                            echo '<div class="notice notice-error"><p>';
-                            esc_html_e('GetPaid: Coinsnap connection error. Check the Store ID and API key.', 'coinsnap-for-getpaid');
-                            echo '</p></div>';
-                    }
+                    // The webhook is checked and registered by the connection check (nonce and capability), not on a page view.
+                    $connection = $this->connectionNotice($store['code'] === 200);
+                    echo '<div class="notice notice-' . esc_attr($connection[0]) . '"><p>' . esc_html($connection[1]) . '</p></div>';
                 }
                 catch (\Throwable $e) {
                     echo '<div class="notice notice-error"><p>';
@@ -531,6 +605,8 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
                     $walletMessage
                 )->getData();
             } catch (\Throwable $e) {
+                // The buyer sees the generic message below; the reason is for the site owner.
+                wpinv_error_log('Coinsnap: the invoice could not be created ' . (self::lastApiErrorText() !== '' ? self::lastApiErrorText() : '(' . get_class($e) . ')'));
                 $invoiceData = [];
             }
 
@@ -688,7 +764,16 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
             }
         }
         // Remove webhooks of ours whose secret this site does not hold.
-        foreach ($whClient->getWebhooks($storeId) as $webhook) {
+        try {
+            $webhooks = $whClient->getWebhooks($storeId);
+        } catch (\Coinsnap\Exception\RequestException $e) {
+            // Coinsnap answers the list of a store without webhooks with 400 "No webhooks found.", not with an empty list.
+            if ($this->get_payment_provider() !== 'coinsnap' || (int) $e->getCode() !== 400) {
+                throw $e;
+            }
+            $webhooks = [];
+        }
+        foreach ($webhooks as $webhook) {
             if (strpos((string) $webhook->getData()['url'], $this->get_webhook_url()) !== false) {
                 try {
                     $whClient->deleteWebhook($storeId, $webhook->getData()['id']);
@@ -707,12 +792,14 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
             $webhook = $whClient->createWebhook($storeId, $this->get_webhook_url(), $webhook_events, null)->getData();
         }
         catch (\Throwable $e) {
-            error_log(sprintf('Coinsnap: the webhook could not be registered (status %d)', (int) $e->getCode()));
+            error_log('Coinsnap: the webhook could not be registered ' . (self::lastApiErrorText() !== '' ? self::lastApiErrorText() : sprintf('(status %d)', (int) $e->getCode())));
+            $this->rememberWebhookError();
             return false;
         }
         if (empty($webhook['id']) || empty($webhook['secret'])) {
             return false;
         }
+        delete_option('coinsnapgp_webhook_error');
         update_option('wpinv_settings_coinsnap_webhook', ['id' => $webhook['id'], 'secret' => $webhook['secret'], 'url' => $webhook['url'] ?? $this->get_webhook_url(), 'store' => $this->webhookStoreKey((string) $storeId)], false);
         return true;
     }
