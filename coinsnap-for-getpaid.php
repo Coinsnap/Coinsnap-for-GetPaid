@@ -4,7 +4,7 @@
  * Plugin Name:     Bitcoin payments for Getpaid
  * Plugin URI:      https://coinsnap.io/wp-add-ons/getpaid/
  * Description:     Accept Bitcoin payments with Getpaid. All Bitcoin payments are transferred directly from your customer’s wallet into your Lightning wallet.
- * Version:         1.2.0
+ * Version:         1.2.1
  * Author:          Coinsnap
  * Author URI:      https://coinsnap.io
  * Text Domain:     coinsnap-for-getpaid
@@ -28,7 +28,7 @@ add_action('init', function () {
     }
 });
 if(!defined('COINSNAPGP_PHP_VERSION')){define( 'COINSNAPGP_PHP_VERSION', '7.4' );}
-if(!defined('COINSNAPGP_VERSION')){define( 'COINSNAPGP_VERSION', '1.2.0' );}
+if(!defined('COINSNAPGP_VERSION')){define( 'COINSNAPGP_VERSION', '1.2.1' );}
 if(!defined('COINSNAPGP_REFERRAL_CODE')){define( 'COINSNAPGP_REFERRAL_CODE', 'D15432');}
 if(!defined('COINSNAPGP_PLUGIN_ID')){define( 'COINSNAPGP_PLUGIN_ID', 'coinsnap-for-getpaid' );}
 if(!defined('COINSNAPGP_PATH')){ define( 'COINSNAPGP_PATH', plugin_dir_path( __FILE__ ) ); }
