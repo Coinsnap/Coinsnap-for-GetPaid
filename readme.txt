@@ -4,7 +4,7 @@ Tags: bitcoin, lightning, getpaid, invoicing, btcpay
 Requires at least: 6.0
 Tested up to: 7.0.7
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -239,6 +239,18 @@ Coinsnap charges a 1% transaction fee.
 
 == Changelog ==
 
+= 1.2.1 :: 2026-12-01 =
+* Fix: A new Coinsnap store that has no webhook yet can be connected. Before, the webhook was never registered and checkout said "The payment could not be started. Please try again later."
+* Fix: Coinsnap payments no longer need the CoinGecko exchange rates service. Before, checkout and the connection check failed when that service was down or limited requests. With BTCPay Server the rates are still loaded.
+* Fix: The settings page says "Established connection" only when a webhook is connected. Otherwise it says that no webhook is connected and shows the payment server's last answer, for example "Webhook URL must be a valid HTTPS URL."
+* Fix: When the payment server refuses a webhook or an invoice, its status and reason are shown next to the connection status and written to the log, without API keys or webhook secrets. Customers still see only a general message.
+* Fix: The connection check runs on GetPaid's settings page only. Before, it also ran on other admin pages and printed its "GetPaid: ..." status there.
+* Fix: Checkout no longer lists, deletes or registers webhooks on the payment server; only the connection check in the settings and the BTCPay Server setup do. Checkout starts a payment only when a webhook is connected.
+* Fix: Two payment notifications that arrive at the same moment for one invoice no longer mark it paid twice.
+* Fix: Answers of the payment server can be read on PHP 7.4. Before, every read caused an error there and BTCPay Server checkout failed.
+* Added: Each payment invoice carries the GetPaid invoice number, the items, totals, tax, discount code and the buyer's name, email, phone, company and address, so a payment can be matched to its invoice in the Coinsnap or BTCPay Server dashboard. The plugin has no setting to switch this off.
+* After updating: if checkout said "The payment could not be started", open the Coinsnap gateway settings once. The connection check then registers the webhook. The site must be reachable over HTTPS.
+
 = 1.2.0 :: 2026-11-16 =
 * Security: Webhooks are verified with the timestamped X-Coinsnap-Signature header (Coinsnap) or BTCPay-Sig (BTCPay Server), with a timing-safe comparison. A missing webhook secret rejects every webhook.
 * Security: A GetPaid invoice is marked paid only when the Coinsnap invoice is settled, was created by this plugin for it, and matches the amount and currency it asked for. It is marked paid through GetPaid's own "mark paid", once. Before, any invoice in the store with a matching number set the configured status.
@@ -246,7 +258,7 @@ Coinsnap charges a 1% transaction fee.
 * Security: "Processing" never marks an invoice paid, and paid or refunded invoices are never changed by a later webhook. BTCPay invoices marked settled by hand are not accepted. The "Settled Status" setting is no longer used.
 * Security: The BTCPay Server setup callback only accepts a one-time code issued by the settings page, and the server URL is saved only together with a verified key. Before, anyone could post an API key and switch the site to their own BTCPay store.
 * Security: The API key fields no longer show the saved key; leave them empty to keep it. A BTCPay key is not kept when the server URL changes.
-* Security: The library no longer sends an Access-Control-Allow-Origin: * header, and API error replies are no longer copied into error messages or admin notices.
+* Security: The library no longer sends an Access-Control-Allow-Origin: * header, and API error replies are no longer copied into error messages. In wp-admin only the payment server's status and its short reason are shown.
 * Fix: A payment server outage no longer deletes and re-registers the webhook, a failed webhook registration no longer causes a fatal error at checkout, and a failed invoice creation shows an error instead of a blank redirect.
 * Fix: The exchange rate lookup gives up after 3 tries instead of retrying forever.
 * Security: The BTCPay Server setup callback asks BTCPay what the received key may do (api-keys/current) and takes the store from that answer; permissions and store ID posted with the key are ignored. Only a key limited to one store with exactly the needed permissions is accepted, also when it is pasted on the settings page.
