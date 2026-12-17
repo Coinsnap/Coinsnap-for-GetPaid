@@ -719,6 +719,8 @@ class CoinsnapGP_Gateway extends GetPaid_Payment_Gateway {
             'recurring' => $invoice->is_recurring() ? true : null,
             'platform' => 'getpaid',
             'pluginVersion' => COINSNAPGP_VERSION,
+            'plugin' => 'coinsnap-for-getpaid',
+            'wpVersion' => get_bloginfo('version'),
             'language' => function_exists('determine_locale') ? determine_locale() : get_locale(),
         ]);
     }
