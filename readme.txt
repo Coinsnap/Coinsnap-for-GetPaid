@@ -4,7 +4,7 @@ Tags: bitcoin, lightning, getpaid, invoicing, btcpay
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPL2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -238,6 +238,10 @@ Coinsnap charges a 1% transaction fee.
 11. Successful GetPaid payment
 
 == Changelog ==
+
+= 1.2.2 :: 2026-12-17 =
+* Update: Invoices carry the plugin name and the WordPress version, so payments are easier to match in Coinsnap or BTCPay Server.
+* Fix: Issues reported by the WordPress Plugin Check are resolved.
 
 = 1.2.1 :: 2026-12-01 =
 * Fix: A new Coinsnap store that has no webhook yet can be connected. Before, the webhook was never registered and checkout said "The payment could not be started. Please try again later."
