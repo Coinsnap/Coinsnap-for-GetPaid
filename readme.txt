@@ -2,7 +2,7 @@
 Contributors: coinsnap
 Tags: bitcoin, lightning, getpaid, invoicing, btcpay
 Requires at least: 6.0
-Tested up to: 7.0.7
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.2.1
 License: GPL2
